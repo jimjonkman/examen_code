@@ -33,9 +33,11 @@ Portal.fontStack = family => {
 Portal.applyTheme = (theme = {}, target = document.documentElement) => {
   const primary = validColor(theme.primary_color) ? theme.primary_color : defaultTheme.primary_color;
   const secondary = validColor(theme.secondary_color) ? theme.secondary_color : defaultTheme.secondary_color;
+  const calendar = validColor(theme.calendar_color) ? theme.calendar_color : primary;
   const ink = mix(primary,'#17212b',.9);
   const tokens = {
     '--primary':primary, '--secondary':secondary,
+    '--calendar-color':calendar, '--on-calendar':Portal.colorText(calendar),
     '--on-primary':Portal.colorText(primary), '--on-secondary':Portal.colorText(secondary),
     '--primary-text':textOnLight(primary), '--secondary-text':textOnLight(secondary),
     '--ink':ink, '--muted':mix(primary,'#4c5660',.96),

@@ -47,6 +47,7 @@ try {
             $query = $database->prepare('SELECT * FROM companies WHERE id = ?');
             $query->execute([(int) $database->lastInsertId()]);
             $company = $query->fetch();
+            Department::seedDefaults($database, (int) $company['id']);
         }
         // database voorbereiding voor het toevoegen van een bedrijf, en doet weer een check of hij bestaat, zo niet gaat hij door ^
         $query = $database->prepare('SELECT id FROM users WHERE company_id = ? AND email = ?');

@@ -1,4 +1,6 @@
 import Portal from './api.js';
+import makeFeatures from './portal-features.js';
+import {configureApplicationDepartment} from './application-department.js';
 
 const $ = (selector, parent = document) => parent.querySelector(selector);
 const page = document.body.dataset.page || 'index';
@@ -68,7 +70,7 @@ function localDate(date) { const shifted = new Date(date.getTime() - date.getTim
 function todayValue() { const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Amsterdam',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(part => [part.type,part.value])); return parts.year + '-' + parts.month + '-' + parts.day; }
 function message(target, text, type = 'error') { const node = typeof target === 'string' ? $(target) : target; if (!node) return; node.className = 'message ' + type; node.textContent = text; node.hidden = !text; node.setAttribute('role',type === 'error' ? 'alert' : 'status'); }
 function busy(button, loading) { button.disabled = loading; if (loading) { button.dataset.originalText = button.textContent; button.textContent = 'Even geduld…'; } else { button.textContent = button.dataset.originalText || button.textContent; } }
-function statusBadge(status) { const badge = el('span','badge ' + status,({pending:'In afwachting',approved:'Goedgekeurd',rejected:'Afgewezen',scheduled:'Gepland',confirmed:'Gepland',cancelled:'Geannuleerd',active:'Actief',inactive:'Inactief'})[status] || status); return badge; }
+function statusBadge(status) { const badge = el('span','badge ' + status,({pending:'In afwachting',approved:'Goedgekeurd',rejected:'Afgewezen',scheduled:'Gepland',confirmed:'Gepland',cancelled:'Geannuleerd',completed:'Afgerond',active:'Actief',inactive:'Inactief'})[status] || status); return badge; }
 function roleHome(role) { return role === 'employee' ? 'employee.html' : role === 'applicant' ? 'schedule.html' : 'admin.html'; }
 function choices(kind) { return Portal.session?.[kind] || (kind === 'positions' ? defaultPositions : defaultDepartments); }
 function choiceLabel(kind, value) { return choices(kind)[value] || 'Nog niet gekozen'; }
@@ -77,9 +79,6 @@ function populateChoices(select, kind, selected = '') {
   const placeholder = el('option','',kind === 'positions' ? 'Kies een functie of sollicitatietype' : 'Kies een afdeling'); placeholder.value = ''; placeholder.disabled = true; select.append(placeholder);
   for (const [value,label] of Object.entries(choices(kind))) { const option = el('option','',label); option.value = value; select.append(option); }
   select.value = selected || '';
-}
-function employeeDepartmentPanel() {
-  return '<section class="card department-card"><div><h2>Mijn afdeling</h2><p id="department-description"></p></div><form id="account-department-form" class="department-form"><label class="field"><span class="field-label">Afdeling <span class="required">*</span></span><select class="input" name="department" required></select></label><button class="btn btn-secondary" type="submit">Afdeling opslaan</button></form><p class="field-help">Stages en open sollicitaties komen samen bij de afdeling open/intern.</p><div id="department-message" class="message" hidden></div></section>';
 }
 function logoUrl(theme) {
   const url = theme?.logo_url;
@@ -110,27 +109,21 @@ function neutral(text = 'Open het portaal via de persoonlijke link van het bedri
 }
 function shell(title, subtitle, content, active, action = '') {
   const user = Portal.session.user;
-  const links = user.role === 'employee' ? [['employee.html','file','Sollicitaties','employee'],['employee.html','calendar','Mijn gesprekken','appointments',{view:'appointments'}]] : user.role === 'applicant' ? [['dashboard.html','user','Mijn overzicht','dashboard'],['schedule.html','calendar','Mijn gesprek','schedule']] : [['admin.html','building','Bedrijven & beheer','admin']];
-  app.innerHTML = `<div class="app-layout"><aside class="sidebar"><a class="brand" data-brand href="${Portal.link(roleHome(user.role))}"></a><p class="sidebar-label">Werkruimte</p><nav class="nav-links" aria-label="Hoofdnavigatie">${links.map(([href,name,label,key,params]) => `<a class="nav-link ${key === active ? 'active' : ''}" href="${Portal.link(href,params)}" ${key === active ? 'aria-current="page"' : ''}>${icon(name)}${label}</a>`).join('')}</nav><div class="sidebar-bottom"><div class="user-box"><span class="avatar" id="user-initials"></span><div><span class="user-name" id="user-name"></span><span class="user-role"></span></div></div><button class="logout-btn" data-logout>${icon('logout')} Uitloggen</button></div></aside><main class="app-body"><div class="app-topbar"><div class="breadcrumb"><span data-company-name></span><span>/</span><span id="breadcrumb-page"></span></div><button class="text-btn mobile-logout" data-logout>Uitloggen ${icon('logout')}</button><span class="topbar-status">Beveiligde omgeving</span></div><div class="page-heading"><div><p class="eyebrow">${user.role === 'applicant' ? 'Jouw volgende stap' : 'Overzicht'}</p><h1 id="page-title"></h1><p id="page-subtitle"></p></div>${action || '<span class="heading-aside" id="today-date"></span>'}</div><div id="page-message" class="message" hidden></div>${user.role === 'employee' ? employeeDepartmentPanel() : ''}${content}<footer class="app-footer"><span>Sollicitatieportaal · <span data-company-name></span></span><span>Veilig verbonden</span></footer></main></div>`;
+  const links = user.role === 'employee' ? [['employee.html','file','Sollicitaties','employee'],['employee.html','calendar','Mijn gesprekken','appointments',{view:'appointments'}],['account.html','user','Account-instellingen','account']] : user.role === 'applicant' ? [['dashboard.html','user','Mijn overzicht','dashboard'],['schedule.html','calendar','Mijn gesprekken','schedule']] : [['admin.html','building','Bedrijven & beheer','admin'],['admin.html','file','Sollicitaties','applications',{view:'applications'}],['admin.html','calendar','Alle gesprekken','appointments',{view:'appointments'}],['admin.html','users','Feedback & inzicht','feedback',{view:'feedback'}],['account.html','user','Account-instellingen','account']];
+  app.innerHTML = `<div class="app-layout"><aside class="sidebar"><a class="brand" data-brand href="${Portal.link(roleHome(user.role))}"></a><p class="sidebar-label">Werkruimte</p><nav class="nav-links" aria-label="Hoofdnavigatie">${links.map(([href,name,label,key,params]) => `<a class="nav-link ${key === active ? 'active' : ''}" href="${Portal.link(href,params)}" ${key === active ? 'aria-current="page"' : ''}>${icon(name)}${label}</a>`).join('')}</nav><div class="sidebar-bottom"><div class="user-box"><span class="avatar" id="user-initials"></span><div><span class="user-name" id="user-name"></span><span class="user-role"></span></div></div><button class="logout-btn" data-logout>${icon('logout')} Uitloggen</button></div></aside><main class="app-body"><div class="app-topbar"><div class="breadcrumb"><span data-company-name></span><span>/</span><span id="breadcrumb-page"></span></div><button class="text-btn mobile-logout" data-logout>Uitloggen ${icon('logout')}</button><span class="topbar-status">Beveiligde omgeving</span></div><div class="page-heading"><div><p class="eyebrow">${user.role === 'applicant' ? 'Jouw volgende stap' : 'Overzicht'}</p><h1 id="page-title"></h1><p id="page-subtitle"></p></div>${action || '<span class="heading-aside" id="today-date"></span>'}</div><div id="page-message" class="message" hidden></div>${content}<footer class="app-footer"><span>Sollicitatieportaal · <span data-company-name></span></span><span>Veilig verbonden</span></footer></main></div>`;
   put('#page-title',title); put('#breadcrumb-page',title); put('#page-subtitle',subtitle);
   put('#user-initials',initials(user.name)); put('#user-name',user.name); put('.user-role',({admin:'Beheerder',employee:'Medewerker',applicant:'Sollicitant'})[user.role]);
   put('#today-date',new Intl.DateTimeFormat('nl-NL',{weekday:'long',day:'numeric',month:'long',timeZone:'Europe/Amsterdam'}).format(new Date()));
   document.querySelectorAll('[data-logout]').forEach(button => button.addEventListener('click',async () => { busy(button,true); try { await Portal.api('/api/auth/logout',{method:'POST'}); location.href = Portal.link('login.html'); } catch (error) { message('#page-message',error.message); busy(button,false); } }));
-  if (user.role === 'employee') {
-    const form = $('#account-department-form');
-    populateChoices(form.elements.department,'departments',user.department);
-    put('#department-description',user.department ? 'Je ziet alleen sollicitaties voor ' + choiceLabel('departments',user.department) + '.' : 'Kies eerst je afdeling om de bijbehorende sollicitaties te zien.');
-    form.addEventListener('submit',async event => {
-      event.preventDefault(); const button = $('button',form); const target = $('#department-message'); busy(button,true); message(target,'');
-      try {
-        const data = await Portal.api('/api/account/department',{method:'PATCH',body:{department:form.elements.department.value}});
-        Portal.session.user = data.user;
-        if (!form.isConnected) return;
-        if (new URLSearchParams(location.search).has('id')) history.replaceState(null,'',Portal.link('employee.html'));
-        await employeePage(); message('#department-message','Je afdeling is bijgewerkt.','success');
-      } catch (error) { if (form.isConnected) message(target,error.message); }
-      finally { busy(button,false); }
-    });
+  const workspaceColor = Portal.theme?.['workspace_' + user.role + '_color'] || Portal.theme?.primary_color || '#263c3b';
+  if (/^#[0-9a-f]{6}$/i.test(workspaceColor)) {
+    $('.sidebar').style.setProperty('--workspace-color',workspaceColor);
+    $('.sidebar').style.setProperty('--on-workspace',Portal.colorText(workspaceColor));
+  }
+  put('.sidebar-label','Werkruimte · ' + ({admin:'Beheerder',employee:'Medewerker',applicant:'Sollicitant'})[user.role]);
+  if (user.role !== 'applicant') {
+    const userBox = $('.user-box'); const account = el('a','account-link'); account.href = Portal.link('account.html'); account.setAttribute('aria-label','Account-instellingen van ' + user.name); userBox.replaceWith(account); account.append(userBox);
+    const mobileAccount = el('a','text-btn mobile-account','Mijn account'); mobileAccount.href = Portal.link('account.html'); $('.app-topbar').append(mobileAccount);
   }
   updateBrands();
 }
@@ -171,10 +164,16 @@ async function indexPage() {
   } catch (error) { empty('#company-choices','Gebruik je bedrijfslink',error.message,'building'); }
 }
 
-function applyPage() {
+async function applyPage() {
   publicShell(`<main class="public-main hero-grid"><section class="hero-intro"><span class="hero-tag"><span></span>Ruimte voor jouw talent</span><h1>Een mooie stap<br>begint bij jou.</h1><p>Vertel ons wie je bent en waar je enthousiast van wordt. We kijken uit naar jouw verhaal.</p><div class="journey"><div class="journey-step"><span class="step-num">01</span><div><strong>Deel jouw verhaal</strong><p>Je gegevens, cv en motivatie.</p></div></div><div class="journey-step"><span class="step-num">02</span><div><strong>Wij maken kennis</strong><p>Ons team bekijkt je sollicitatie.</p></div></div><div class="journey-step"><span class="step-num">03</span><div><strong>Tijd voor een gesprek</strong><p>Bij een match plan je zelf een moment.</p></div></div></div><div class="privacy-note">${icon('shield')}<span>Je documenten zijn alleen zichtbaar voor het betrokken team. We gaan zorgvuldig om met jouw gegevens.</span></div></section><section class="card form-card" id="application-card"><h2>Laat van je horen</h2><p class="card-description">Solliciteer bij <span data-company-name></span>. We zijn benieuwd naar je.</p><form id="application-form"><div id="form-message" class="message" hidden></div><div class="form-section-label">Over jou</div><label class="field"><span class="field-label">Volledige naam <span class="required">*</span></span><input class="input" name="name" autocomplete="name" placeholder="Voor- en achternaam" required maxlength="150"></label><label class="field"><span class="field-label">E-mailadres <span class="required">*</span></span><input class="input" type="email" name="email" autocomplete="email" placeholder="jij@voorbeeld.nl" required maxlength="254"><span class="field-help">Hier houden we je op de hoogte van je sollicitatie.</span></label><label class="field"><span class="field-label">Functie / afdeling <span class="required">*</span></span><select class="input" name="position" required></select><span class="field-help">Kies waar je interesse ligt, of kies een stage of open sollicitatie.</span></label><div class="honeypot" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div><div class="form-section-label">Jouw verhaal</div><div class="field"><span class="field-label" id="cv-label">Curriculum vitae <span class="required">*</span></span><label class="upload"><span class="upload-icon">${icon('upload')}</span><span class="upload-copy"><strong data-file-name>Kies je cv of sleep het hier</strong><span>PDF of DOCX · maximaal 5 MB</span></span><input type="file" name="cv" aria-labelledby="cv-label" accept=".pdf,.docx" required></label></div><div class="field"><span class="field-label" id="letter-label">Motivatiebrief <span class="required">*</span></span><label class="upload"><span class="upload-icon">${icon('file')}</span><span class="upload-copy"><strong data-file-name>Voeg je motivatiebrief toe</strong><span>PDF of DOCX · maximaal 5 MB</span></span><input type="file" name="letter" aria-labelledby="letter-label" accept=".pdf,.docx" required></label></div><button class="btn btn-block" type="submit">Verstuur mijn sollicitatie ${icon('arrow')}</button><p class="form-fineprint">Na verzenden ontvang je een e-mail om je adres te bevestigen.<br>Je hoeft nu nog geen account of wachtwoord aan te maken.</p></form></section></main>`);
   updateBrands();
-  populateChoices($('#application-form').elements.position,'positions');
+  let applicationDepartment;
+  try {
+    applicationDepartment = await configureApplicationDepartment({Portal,form:$('#application-form'),search:location.search,el,populateChoices});
+  } catch (error) {
+    message('#form-message',error.message);
+    return;
+  }
   document.querySelectorAll('.upload input').forEach(input => input.addEventListener('change',() => {
     const file = input.files[0]; const label = $('[data-file-name]',input.closest('.upload'));
     label.textContent = file ? file.name : 'Kies een bestand';
@@ -183,7 +182,7 @@ function applyPage() {
   $('#application-form').addEventListener('submit',async event => {
     event.preventDefault(); const form = event.currentTarget; const button = $('button[type=submit]',form); busy(button,true); message('#form-message','');
     try {
-      await Portal.api('/api/applications',{method:'POST',body:new FormData(form)});
+      await Portal.api('/api/applications',{method:'POST',params:applicationDepartment.params,body:applicationDepartment.prepare(new FormData(form))});
       const card = $('#application-card'); card.className = 'card success-box'; card.innerHTML = `<div class="center-icon">${icon('check')}</div><p class="eyebrow">De eerste stap is gezet</p><h2>Bedankt voor je sollicitatie.</h2><p id="confirmation-email"></p><p>Bevestig je e-mailadres via de link in de e-mail. Daarna bekijkt ons team je cv en motivatie. Je hoort van ons zodra je sollicitatie is beoordeeld.</p><span class="badge approved">Sollicitatie ontvangen</span>`;
       put('#confirmation-email','We hebben een bevestiging gestuurd naar ' + form.elements.email.value + '.'); card.scrollIntoView({behavior:'smooth',block:'start'});
     } catch (error) { message('#form-message',error.message); busy(button,false); }
@@ -211,127 +210,8 @@ async function verifyPage() {
   try { await Portal.api('/api/auth/verify-email',{method:'POST',body:{token}}); message('#verify-message','Je e-mailadres is bevestigd. Ons team bekijkt je sollicitatie. Je ontvangt een e-mail zodra er nieuws is.','success'); } catch (error) { message('#verify-message',error.message); }
 }
 
-async function employeePage() {
-  if (!requireRole(['employee'])) return;
-  if (new URLSearchParams(location.search).get('view') === 'appointments') { await employeeAppointments(); return; }
-  const detailId = new URLSearchParams(location.search).get('id');
-  if (detailId && /^\d+$/.test(detailId)) { await applicationDetail(detailId); return; }
-  const view = ++employeeView;
-  shell('Een kans om kennis te maken.','Bekijk sollicitaties voor jouw afdeling en geef talent een volgende stap.',`<section class="stats-grid"><div class="card stat-card"><div class="stat-top">Te beoordelen ${icon('clock')}</div><strong class="stat-value" id="count-pending">—</strong><span class="stat-caption">Wachten op jouw eerste indruk</span></div><div class="card stat-card"><div class="stat-top">Goedgekeurd ${icon('check')}</div><strong class="stat-value" id="count-approved">—</strong><span class="stat-caption">Klaar voor een kennismaking</span></div><div class="card stat-card"><div class="stat-top">Afgewezen ${icon('file')}</div><strong class="stat-value" id="count-rejected">—</strong><span class="stat-caption">Beoordeelde sollicitaties</span></div></section><section class="card"><div class="panel-header"><div><h2>Sollicitaties</h2><p>De sollicitaties voor jouw afdeling.</p></div><span class="badge" id="pending-badge">Nieuwe sollicitaties</span></div><div class="toolbar"><div class="tabs" role="tablist" aria-label="Filter op status"><button class="tab active" role="tab" aria-selected="true" data-filter="pending">Te beoordelen</button><button class="tab" role="tab" aria-selected="false" data-filter="approved">Goedgekeurd</button><button class="tab" role="tab" aria-selected="false" data-filter="rejected">Afgewezen</button><button class="tab" role="tab" aria-selected="false" data-filter="all">Alles</button></div><input id="application-search" class="input search-input" placeholder="Zoek op naam of e-mail…" aria-label="Zoek sollicitaties"></div><div id="applications-container"><div class="loading"><span class="spinner"></span>Sollicitaties laden…</div></div><div class="table-footer"><span id="application-total">Sollicitaties worden opgehaald</span><span id="application-scope"></span></div></section><div class="dashboard-note"><span>${icon('shield')} Documenten zijn beveiligd en alleen toegankelijk voor bevoegde medewerkers.</span><span>Bijgewerkt bij het openen van deze pagina</span></div>`,'employee');
-  try {
-    put('#application-scope',Portal.session.user.department ? 'Afdeling: ' + choiceLabel('departments',Portal.session.user.department) : 'Nog geen afdeling gekozen');
-    const data = await Portal.api('/api/applications',{params:{status:'all'}}); if (view !== employeeView) return; const applications = data.applications || [];
-    ['pending','approved','rejected'].forEach(status => put('#count-' + status,data.counts?.[status] ?? applications.filter(a => a.status === status).length));
-    put('#pending-badge',(data.counts?.pending ?? applications.filter(a => a.status === 'pending').length) + ' te beoordelen');
-    let filter = 'pending';
-    const render = () => {
-      const query = $('#application-search').value.toLocaleLowerCase('nl');
-      const shown = applications.filter(a => (filter === 'all' || a.status === filter) && (a.name + ' ' + a.email + ' ' + choiceLabel('positions',a.position)).toLocaleLowerCase('nl').includes(query));
-      put('#application-total',shown.length + (shown.length === 1 ? ' sollicitatie' : ' sollicitaties'));
-      if (!Portal.session.user.department) { empty('#applications-container','Kies je afdeling','Sla hierboven je afdeling op om de bijbehorende sollicitaties te zien.','building'); return; }
-      if (!shown.length) { empty('#applications-container',query ? 'Geen resultaten gevonden' : 'Alles is bijgewerkt',query ? 'Probeer een andere naam of een ander e-mailadres.' : 'Er zijn op dit moment geen sollicitaties in deze categorie.'); return; }
-      const container = $('#applications-container'); container.innerHTML = '<div class="table-wrap"><table><thead><tr><th>Sollicitant</th><th>Functie / sollicitatietype</th><th>Ontvangen</th><th>Status</th><th>E-mail</th><th></th></tr></thead><tbody></tbody></table></div>';
-      for (const application of shown) {
-        const row = el('tr'); const person = el('td'); const personCell = el('div','person-cell'); const info = el('div'); info.append(el('strong','',application.name),el('span','',application.email)); personCell.append(el('div','avatar',initials(application.name)),info); person.append(personCell); row.append(person,el('td','',choiceLabel('positions',application.position)),el('td','muted',dateText(application.created_at)));
-        const status = el('td'); status.append(statusBadge(application.status)); row.append(status);
-        row.append(el('td','muted',application.email_verified_at ? 'Bevestigd' : 'Nog niet bevestigd'));
-        const action = el('td'); const link = el('a','text-btn','Bekijken '); link.href = Portal.link('employee.html',{id:application.id}); const arrow = el('span'); arrow.innerHTML = icon('arrow'); link.append(arrow); action.append(link); row.append(action); $('tbody',container).append(row);
-      }
-    };
-    $('.tabs').addEventListener('click',event => { const button = event.target.closest('[data-filter]'); if (!button) return; filter = button.dataset.filter; document.querySelectorAll('[data-filter]').forEach(tab => { tab.classList.toggle('active',tab === button); tab.setAttribute('aria-selected',String(tab === button)); }); render(); });
-    $('#application-search').addEventListener('input',render); render();
-  } catch (error) { if (view !== employeeView) return; message('#page-message',error.message); empty('#applications-container','Ophalen niet gelukt','Vernieuw de pagina om het opnieuw te proberen.'); }
-}
-
-async function applicationDetail(id) {
-  const view = ++employeeView;
-  shell('Het verhaal achter de sollicitatie.','Bekijk de documenten en maak een zorgvuldige afweging.','<div id="application-detail"><div class="loading"><span class="spinner"></span>Sollicitatie laden…</div></div>','employee');
-  try {
-    const {application} = await Portal.api('/api/applications/' + id); if (view !== employeeView) return;
-    $('#application-detail').innerHTML = `<a class="back-link" href="${Portal.link('employee.html')}">${icon('back')} Terug naar het overzicht</a><div class="detail-grid"><section class="card detail-card"><div class="person-cell"><span class="avatar" id="applicant-initials"></span><div><h2 id="applicant-name"></h2><span id="applicant-email"></span></div></div><hr class="section-divider"><h3>Bijgevoegde documenten</h3><p class="small muted">Download de documenten om het verhaal van deze sollicitant te lezen.</p><div id="application-documents"></div><dl><div class="detail-item"><dt>Functie / sollicitatietype</dt><dd id="application-position"></dd></div><div class="detail-item"><dt>Afdeling</dt><dd id="application-department"></dd></div><div class="detail-item"><dt>Ontvangen op</dt><dd id="received-at"></dd></div><div class="detail-item"><dt>E-mailadres</dt><dd id="verified-status"></dd></div></dl></section><aside class="card detail-card"><h3>Beoordeling</h3><div id="application-status"></div><p class="small muted review-description">Na je beoordeling ontvangt de sollicitant automatisch een e-mail. Bij goedkeuring krijgt de sollicitant toegang om een gesprek met jou te plannen.</p><div id="review-meta"></div><div class="review-actions" id="review-actions"></div><p class="small muted">Een beoordeling is definitief.</p></aside></div>`;
-    put('#applicant-initials',initials(application.name)); put('#applicant-name',application.name); put('#applicant-email',application.email); put('#received-at',dateText(application.created_at,{hour:'2-digit',minute:'2-digit'})); put('#verified-status',application.email_verified_at ? 'Bevestigd op ' + dateText(application.email_verified_at) : 'Nog niet bevestigd');
-    put('#application-position',choiceLabel('positions',application.position)); put('#application-department',choiceLabel('departments',application.department));
-    $('#application-status').append(statusBadge(application.status));
-    for (const [type,label] of [['cv','Curriculum vitae'],['letter','Motivatiebrief']]) {
-      const link = el('a','download-card'); link.href = Portal.url('/api/documents/' + application.id,{type}); const mark = el('span'); mark.innerHTML = icon('file'); const copy = el('div'); copy.append(el('strong','',label),el('small','',application[type + '_name'] || 'Document downloaden')); const download = el('span'); download.innerHTML = icon('download'); link.append(mark,copy,download); $('#application-documents').append(link);
-    }
-    if (application.status === 'pending') {
-      const approve = el('button','btn','Goedkeuren & uitnodigen'); const reject = el('button','btn btn-danger','Sollicitatie afwijzen'); $('#review-actions').append(approve,reject);
-      if (!application.email_verified_at) { const note = el('p','small muted','De sollicitant moet eerst het e-mailadres bevestigen voordat je kunt beoordelen.'); $('#review-actions').prepend(note); approve.disabled = true; reject.disabled = true; }
-      for (const [button,status] of [[approve,'approved'],[reject,'rejected']]) button.addEventListener('click',() => confirmDialog(status === 'approved' ? 'Deze sollicitatie goedkeuren?' : 'Deze sollicitatie afwijzen?',status === 'approved' ? 'De sollicitant ontvangt een persoonlijke link om een wachtwoord in te stellen en een gesprek met jou te plannen.' : 'De sollicitant ontvangt een afwijzingsmail. Deze beoordeling kan niet worden gewijzigd.',status === 'approved' ? 'Goedkeuren' : 'Definitief afwijzen',async () => { await Portal.api('/api/applications/' + id,{method:'PATCH',body:{status}}); await applicationDetail(id); message('#page-message','De beoordeling is opgeslagen. De sollicitant ontvangt een e-mail.','success'); },status === 'rejected'));
-    } else { const info = el('p','small muted','Beoordeeld' + (application.reviewer_name ? ' door ' + application.reviewer_name : '') + (application.reviewed_at ? ' op ' + dateText(application.reviewed_at) : '') + '.'); $('#review-meta').append(info); }
-  } catch (error) { if (view !== employeeView) return; message('#page-message',error.message); empty('#application-detail','Sollicitatie niet beschikbaar','Deze sollicitatie bestaat niet of is niet toegankelijk voor jouw account.'); }
-}
-
-async function employeeAppointments() {
-  const view = ++employeeView;
-  shell('Ruimte voor een goed gesprek.','Een overzicht van de kennismakingen die met jou zijn ingepland.','<section class="card"><div class="panel-header"><div><h2>Mijn gesprekken</h2><p>Alle tijden zijn in de Nederlandse tijdzone.</p></div></div><div id="employee-appointments"><div class="loading"><span class="spinner"></span>Gesprekken laden...</div></div></section>','appointments');
-  try {
-    const {appointments = []} = await Portal.api('/api/appointments'); if (view !== employeeView) return;
-    if (!appointments.length) { empty('#employee-appointments','Je agenda heeft nog ruimte','Zodra een goedgekeurde sollicitant een gesprek plant, zie je dat hier.','calendar'); return; }
-    const container = $('#employee-appointments'); container.innerHTML = '<div class="table-wrap"><table><thead><tr><th>Sollicitant</th><th>Datum</th><th>Tijd</th><th>Status</th><th>Actie</th></tr></thead><tbody></tbody></table></div>';
-    for (const appointment of appointments) {
-      const row = el('tr'); const person = el('td'); const info = el('div','person-cell'); const copy = el('div');
-      const name = appointment.applicant_name || appointment.name || 'Sollicitant'; copy.append(el('strong','',name),el('span','',appointment.email || '')); info.append(el('span','avatar',initials(name)),copy); person.append(info);
-      row.append(person,el('td','',dateText(appointment.starts_at)),el('td','',timeText(appointment.starts_at) + ' - ' + timeText(appointment.ends_at)));
-      const status = el('td'); status.append(statusBadge(appointment.status)); row.append(status);
-      const actions = el('td');
-      if (appointment.status === 'scheduled') {
-        const cancel = el('button','text-btn','Gesprek annuleren'); cancel.type = 'button';
-        cancel.addEventListener('click',() => confirmDialog('Dit gesprek annuleren?',name + ' ontvangt een e-mail en kan daarna een nieuw moment kiezen.','Gesprek annuleren',async () => {
-          await Portal.api('/api/appointments/' + appointment.id,{method:'DELETE'});
-          if (view !== employeeView) return;
-          await employeeAppointments(); message('#page-message','Het gesprek is geannuleerd. De sollicitant ontvangt een e-mail.','success');
-        },true)); actions.append(cancel);
-      } else actions.append(el('span','muted','Geen actie nodig'));
-      row.append(actions); $('tbody',container).append(row);
-    }
-  } catch (error) { if (view !== employeeView) return; message('#page-message',error.message); empty('#employee-appointments','Ophalen niet gelukt','Vernieuw de pagina om het opnieuw te proberen.','calendar'); }
-}
-
-async function schedulePage() {
-  if (!requireRole(['applicant'])) return;
-  shell('Laten we kennismaken.','Kies een moment dat bij je past. We kijken uit naar je verhaal.',`<div class="schedule-grid"><section class="card calendar-card"><div class="panel-header"><div><h2>Kies jouw moment</h2><p>Alle tijden zijn in de Nederlandse tijdzone.</p></div></div><div class="panel-header"><h2 id="calendar-month"></h2><div class="calendar-controls"><button class="btn btn-secondary btn-small" id="previous-month" aria-label="Vorige maand">${icon('back')}</button><button class="btn btn-secondary btn-small" id="next-month" aria-label="Volgende maand">${icon('arrow')}</button></div></div><div class="calendar-weekdays"><span>Ma</span><span>Di</span><span>Wo</span><span>Do</span><span>Vr</span><span>Za</span><span>Zo</span></div><div class="calendar-days" id="calendar-days" aria-label="Kies een datum"></div><div class="slots-section"><div class="slots-heading"><strong id="slot-date"></strong><span>Gesprek · 30 minuten</span></div><div id="slots-container"><div class="loading"><span class="spinner"></span>Beschikbaarheid laden…</div></div><div class="slot-legend"><span><i></i>Beschikbaar</span><span><i></i>Niet beschikbaar</span></div></div></section><aside><section class="card appointment-card"><h2>Jouw kennismaking</h2><div class="interviewer"><span class="avatar" id="reviewer-initials">—</span><div><strong id="reviewer-name">Medewerker laden…</strong><span>Jouw contactpersoon</span></div></div><div id="booking-summary"><div class="appointment-info">${icon('calendar')}<div><strong id="booking-date">Kies een datum</strong><small id="booking-time">En een beschikbaar moment</small></div></div><div class="appointment-info">${icon('clock')}<div><strong>Een eerste kennismaking</strong><small>We nemen de tijd voor jouw verhaal.</small></div></div></div><div id="booking-message" class="message" hidden></div><button class="btn btn-block" id="book-button" disabled>Bevestig mijn gesprek ${icon('arrow')}</button><p class="form-fineprint" id="booking-fineprint">Je ontvangt een bevestiging per e-mail.</p></section><section class="help-card"><h3>Goed om te weten</h3><p>Je spreekt met de medewerker die jouw sollicitatie heeft beoordeeld. Grijze momenten zijn bezet of vallen buiten werktijd.</p></section></aside></div><div class="dashboard-note"><span>${icon('shield')} Alleen jij en je contactpersoon kunnen jouw afspraak bekijken.</span><button class="text-btn" id="remove-account">Mijn gegevens verwijderen</button></div>`,'schedule');
-  let selectedDate = todayValue(); let month = new Date(selectedDate + 'T12:00:00'); let selectedSlot = null; let appointment = null; let loadingId = 0;
-  const horizon = new Date(selectedDate + 'T12:00:00'); horizon.setDate(horizon.getDate()+90); const lastDate = localDate(horizon);
-  const renderCalendar = () => {
-    put('#calendar-month',new Intl.DateTimeFormat('nl-NL',{month:'long',year:'numeric'}).format(month));
-    const container = $('#calendar-days'); container.replaceChildren(); const first = new Date(month.getFullYear(),month.getMonth(),1,12); const count = new Date(month.getFullYear(),month.getMonth()+1,0).getDate(); const offset = (first.getDay()+6)%7;
-    for (let i=0;i<offset;i++) container.append(el('span','calendar-day blank',''));
-    const today = todayValue();
-    for (let day=1;day<=count;day++) { const value = localDate(new Date(month.getFullYear(),month.getMonth(),day,12)); const button = el('button','calendar-day' + (value === selectedDate ? ' selected' : '') + (value === today ? ' today' : ''),day); button.type = 'button'; button.disabled = value < today || value > lastDate; button.setAttribute('aria-label',dateText(value + 'T12:00:00Z',{month:'long',weekday:'long'})); button.setAttribute('aria-pressed',String(value === selectedDate)); button.addEventListener('click',() => { selectedDate = value; selectedSlot = null; renderCalendar(); loadSlots(); }); container.append(button); }
-    const currentMonth = new Date(today + 'T12:00:00'); $('#previous-month').disabled = month.getFullYear() === currentMonth.getFullYear() && month.getMonth() === currentMonth.getMonth();
-    $('#next-month').disabled = month.getFullYear() === horizon.getFullYear() && month.getMonth() === horizon.getMonth();
-  };
-  function renderBooking() {
-    const button = $('#book-button');
-    if (appointment) { put('#booking-date',dateText(appointment.starts_at,{month:'long',weekday:'long'})); put('#booking-time',timeText(appointment.starts_at) + ' – ' + timeText(appointment.ends_at)); button.textContent = 'Gesprek annuleren'; button.className = 'btn btn-secondary btn-block'; button.disabled = false; put('#booking-fineprint','Je gesprek staat gepland. De bevestiging staat in je e-mail.'); }
-    else { put('#booking-date',dateText(selectedDate + 'T12:00:00Z',{month:'long',weekday:'long'})); put('#booking-time',selectedSlot ? timeText(selectedSlot.starts_at) + ' – ' + timeText(selectedSlot.ends_at) : 'Kies een beschikbaar tijdstip'); button.textContent = 'Bevestig mijn gesprek'; button.className = 'btn btn-block'; button.disabled = !selectedSlot; put('#booking-fineprint','Je ontvangt een bevestiging per e-mail.'); }
-  }
-  async function loadSlots() {
-    const request = ++loadingId; message('#page-message',''); selectedSlot = null; renderBooking(); put('#slot-date',dateText(selectedDate + 'T12:00:00Z',{month:'long',weekday:'long'})); $('#slots-container').innerHTML = '<div class="loading"><span class="spinner"></span>Beschikbaarheid laden…</div>';
-    try {
-      const data = await Portal.api('/api/slots',{params:{date:selectedDate}}); if (request !== loadingId) return;
-      appointment = data.appointment && data.appointment.status !== 'cancelled' ? data.appointment : null;
-      put('#reviewer-name',data.employee?.name || 'Jouw contactpersoon'); put('#reviewer-initials',initials(data.employee?.name));
-      const slots = data.slots || []; const container = $('#slots-container'); container.replaceChildren();
-      if (!slots.length) empty(container,'Deze dag heeft geen beschikbare momenten','Kies een andere dag in de kalender.','calendar');
-      else { const grid = el('div','slots-grid'); for (const slot of slots) { const button = el('button','slot-btn',timeText(slot.starts_at)); button.type = 'button'; button.disabled = !slot.available || !!appointment; button.setAttribute('aria-label',timeText(slot.starts_at) + (slot.available ? ', beschikbaar' : ', niet beschikbaar')); button.setAttribute('aria-pressed','false'); button.addEventListener('click',() => { selectedSlot = slot; grid.querySelectorAll('button').forEach(item => { item.classList.toggle('selected',item === button); item.setAttribute('aria-pressed',String(item === button)); }); renderBooking(); }); grid.append(button); } container.append(grid); }
-      renderBooking(); if (appointment) message('#booking-message','Je kennismaking staat gepland.','success'); else message('#booking-message','');
-    } catch (error) { if (request !== loadingId) return; message('#page-message',error.message); empty('#slots-container','Geen beschikbaarheid opgehaald','Probeer een andere dag of vernieuw de pagina.','calendar'); $('#book-button').disabled = true; }
-  }
-  $('#previous-month').addEventListener('click',() => { month = new Date(month.getFullYear(),month.getMonth()-1,1,12); renderCalendar(); });
-  $('#next-month').addEventListener('click',() => { month = new Date(month.getFullYear(),month.getMonth()+1,1,12); renderCalendar(); });
-  $('#book-button').addEventListener('click',() => {
-    if (appointment) { const id = appointment.id; confirmDialog('Je gesprek annuleren?','Het tijdstip komt weer vrij. Je kunt daarna een nieuw moment kiezen.','Gesprek annuleren',async () => { await Portal.api('/api/appointments/' + id,{method:'DELETE'}); appointment = null; await loadSlots(); message('#booking-message','Je gesprek is geannuleerd. Kies gerust een nieuw moment.','info'); },true); }
-    else if (selectedSlot) { const slot = selectedSlot; confirmDialog('Dit moment vastleggen?',dateText(slot.starts_at,{weekday:'long',month:'long'}) + ' van ' + timeText(slot.starts_at) + ' tot ' + timeText(slot.ends_at) + '. Je ontvangt een bevestiging per e-mail.','Bevestig mijn gesprek',async () => { try { await Portal.api('/api/appointments',{method:'POST',body:{starts_at:slot.starts_at}}); await loadSlots(); } catch (error) { if (error.status === 409) await loadSlots(); throw error; } }); }
-  });
-  $('#remove-account').addEventListener('click',removeAccountDialog);
-  renderCalendar(); await loadSlots();
-}
-
 function removeAccountDialog() {
-  const overlay = el('div','modal-backdrop'); overlay.innerHTML = '<section class="modal" role="dialog" aria-modal="true" aria-labelledby="delete-title"><h2 id="delete-title">Je gegevens verwijderen?</h2><p>Je account, sollicitatie en documenten worden verwijderd. Een geplande afspraak wordt geannuleerd. Dit kan niet ongedaan worden gemaakt.</p><form><label class="field"><span class="field-label">Bevestig met je wachtwoord</span><input class="input" type="password" name="password" autocomplete="current-password" required></label><div class="message" hidden></div><div class="modal-actions"><button type="button" class="btn btn-secondary" data-close>Behouden</button><button class="btn btn-danger" type="submit">Definitief verwijderen</button></div></form></section>';
+  const overlay = el('div','modal-backdrop'); overlay.innerHTML = '<section class="modal" role="dialog" aria-modal="true" aria-labelledby="delete-title"><h2 id="delete-title">Je gegevens verwijderen?</h2><p>Je account, sollicitatie en documenten worden verwijderd. Een geplande afspraak wordt geannuleerd. Alleen je naam en e-mailadres blijven zes maanden bewaard om opnieuw solliciteren binnen die termijn te blokkeren. Dit kan niet ongedaan worden gemaakt.</p><form><label class="field"><span class="field-label">Bevestig met je wachtwoord</span><input class="input" type="password" name="password" autocomplete="current-password" required></label><div class="message" hidden></div><div class="modal-actions"><button type="button" class="btn btn-secondary" data-close>Behouden</button><button class="btn btn-danger" type="submit">Definitief verwijderen</button></div></form></section>';
   const previous = document.activeElement; const close = () => { overlay.remove(); previous?.focus(); };
   $('[data-close]',overlay).addEventListener('click',close); overlay.addEventListener('keydown',event => { if (event.key === 'Escape') close(); });
   $('form',overlay).addEventListener('submit',async event => { event.preventDefault(); const button = $('button[type=submit]',overlay); busy(button,true); try { await Portal.api('/api/account',{method:'DELETE',body:{password:$('input',overlay).value}}); location.href = Portal.link('apply.html'); } catch (error) { message($('.message',overlay),error.message); busy(button,false); } });
@@ -340,6 +220,7 @@ function removeAccountDialog() {
 
 async function adminPage() {
   if (!requireRole(['admin'])) return;
+  if (['applications','appointments','feedback'].includes(new URLSearchParams(location.search).get('view'))) return adminOverview();
   const currentView = {}; adminView = currentView;
   shell('Een eigen plek voor elk bedrijf.','Beheer bedrijven, geef het portaal een eigen gezicht en nodig je team uit.','<div id="admin-content"><div class="loading"><span class="spinner"></span>Bedrijven laden…</div></div>','admin','<button class="btn" id="add-company">' + icon('plus') + ' Bedrijf toevoegen</button>');
   $('#add-company').addEventListener('click',() => companyForm());
@@ -370,6 +251,7 @@ async function companyForm(company = null) {
   $('#back-to-companies').addEventListener('click',adminPage);
   const form = $('#company-form');
   const formMessage = $('#company-form-message');
+  enhanceCompanyForm(form,company);
   if (editing) {
     for (const name of ['name','slug','mail_from_name','mail_from_address']) form.elements[name].value = company[name] || '';
     form.elements.is_active.checked = Number(company.is_active) === 1 || company.is_active === true;
@@ -448,6 +330,7 @@ async function companyForm(company = null) {
     face.load().then(() => { if (!form.isConnected || request !== fontRequest) return; document.fonts.add(face); previewFont = name; preview(); }).catch(() => {});
   }
   if (editing) {
+    await loadDepartmentChoices(company.id);
     populateChoices($('#employee-form').elements.department,'departments');
     await loadEmployees(company.id);
     if (!form.isConnected) return;
@@ -456,7 +339,7 @@ async function companyForm(company = null) {
 }
 
 function normalizeWorkingHours(hours) {
-  if (!Array.isArray(hours) || hours.length > 28) throw new Error('Gebruik maximaal 28 werktijden per week.');
+  if (!Array.isArray(hours) || hours.length > 56) throw new Error('Gebruik maximaal 56 werktijden per week.');
   const normalized = hours.map(hour => {
     const weekday = Number(hour.weekday);
     const start = String(hour.start_time || ''); const end = String(hour.end_time || '');
@@ -477,16 +360,16 @@ function employeeHoursEditor(employee, companyId) {
   const details = el('details','employee-hours');
   const summary = el('summary','small','Werktijden van ' + employee.name); details.append(summary);
   const form = el('form','employee-hours-form');
-  form.append(el('p','field-help','Alle tijden zijn in de Nederlandse tijdzone. Je kunt meerdere tijdvakken per dag toevoegen. Zonder werktijden kunnen er geen nieuwe gesprekken worden geboekt. Bestaande afspraken blijven staan.'));
+  form.append(el('p','field-help','Alle tijden zijn in de Nederlandse tijdzone, tot op de minuut. Voeg meerdere tijdvakken per dag toe of trek pauzes af met de pauzeknop. Er kunnen alleen gesprekken binnen de overgebleven tijdvakken worden geboekt.'));
   const rows = el('div','hours-rows'); const emptyHours = el('p','small muted','Nog geen werktijden ingesteld.');
   const actions = el('div','hours-actions');
   const add = el('button','btn btn-secondary btn-small','Tijdvak toevoegen'); add.type = 'button';
   const save = el('button','btn btn-small','Werktijden opslaan'); save.type = 'submit';
   const result = el('div','message'); result.hidden = true;
   const weekdays = ['Maandag','Dinsdag','Woensdag','Donderdag','Vrijdag','Zaterdag','Zondag'];
-  const update = () => { emptyHours.hidden = rows.children.length > 0; add.disabled = rows.children.length >= 28; };
+  const update = () => { emptyHours.hidden = rows.children.length > 0; add.disabled = rows.children.length >= 56; };
   function addHour(hour = {weekday:1,start_time:'09:00',end_time:'17:00'}) {
-    if (rows.children.length >= 28) return;
+    if (rows.children.length >= 56) return;
     const row = el('div','hours-row');
     const dayField = el('label','field'); const day = el('select','input'); day.name = 'weekday'; day.required = true;
     weekdays.forEach((label,index) => { const option = el('option','',label); option.value = String(index + 1); day.append(option); }); day.value = String(hour.weekday);
@@ -495,8 +378,21 @@ function employeeHoursEditor(employee, companyId) {
       const field = el('label','field'); const input = el('input','input'); input.type = 'time'; input.name = name; input.required = true; input.step = '60'; input.value = String(hour[name] || '').slice(0,5);
       field.append(el('span','field-label',label),input); row.append(field);
     }
+    const controls = el('div','hours-row-controls');
     const remove = el('button','text-btn','Verwijderen'); remove.type = 'button'; remove.setAttribute('aria-label','Dit tijdvak verwijderen');
-    remove.addEventListener('click',() => { row.remove(); update(); }); row.append(remove); rows.append(row); update();
+    const pause = el('button','text-btn','Pauze toevoegen'); pause.type = 'button';
+    pause.addEventListener('click',() => {
+      const overlay = el('div','modal-backdrop'); overlay.innerHTML = '<section class="modal" role="dialog" aria-modal="true" aria-labelledby="pause-title"><h2 id="pause-title">Pauze toevoegen</h2><p class="small muted">De pauze wordt uit dit beschikbare tijdvak gehaald.</p><form><label class="field"><span class="field-label">Begin pauze</span><input class="input" type="time" step="60" name="start" required></label><label class="field"><span class="field-label">Einde pauze</span><input class="input" type="time" step="60" name="end" required></label><div class="message" hidden></div><div class="modal-actions"><button class="btn btn-secondary" type="button" data-close>Sluiten</button><button class="btn" type="submit">Pauze toepassen</button></div></form></section>';
+      const pauseForm = $('form',overlay); pauseForm.elements.start.value = '12:00'; pauseForm.elements.end.value = '12:30';
+      $('[data-close]',overlay).addEventListener('click',() => overlay.remove());
+      pauseForm.addEventListener('submit',event => {
+        event.preventDefault(); const start = $('[name=start_time]',row).value; const end = $('[name=end_time]',row).value; const pauseStart = pauseForm.elements.start.value; const pauseEnd = pauseForm.elements.end.value;
+        if (pauseStart <= start || pauseEnd >= end || pauseStart >= pauseEnd) { message($('.message',overlay),'Kies een pauze volledig binnen dit tijdvak.'); return; }
+        if (rows.children.length >= 56) { message($('.message',overlay),'Je kunt maximaal 56 beschikbare tijdvakken instellen.'); return; }
+        $('[name=end_time]',row).value = pauseStart; addHour({weekday:$('[name=weekday]',row).value,start_time:pauseEnd,end_time:end}); overlay.remove();
+      }); document.body.append(overlay); pauseForm.elements.start.focus();
+    });
+    remove.addEventListener('click',() => { row.remove(); update(); }); controls.append(pause,remove); row.append(controls); rows.append(row); update();
   }
   add.addEventListener('click',() => addHour());
   for (const hour of employee.working_hours || []) addHour(hour);
@@ -508,7 +404,7 @@ function employeeHoursEditor(employee, companyId) {
     catch (error) { message(result,error.message); return; }
     busy(save,true);
     try {
-      await Portal.api('/api/admin/employees/' + employee.id,{method:'PATCH',body:{company_id:companyId,working_hours:workingHours}});
+      await Portal.api(companyId === null ? '/api/account/working-hours' : '/api/admin/employees/' + employee.id,{method:'PATCH',body:{...(companyId === null ? {} : {company_id:companyId}),working_hours:workingHours}});
       if (!form.isConnected) return;
       employee.working_hours = workingHours; message(result,'De werktijden zijn opgeslagen.','success');
     } catch (error) { if (form.isConnected) message(result,error.message); }
@@ -549,21 +445,14 @@ async function loadEmployees(companyId) {
 }
 
 
-function dashboardPage() {
-  if (!requireRole(['applicant'])) return;
-  const user = Portal.session.user;
-  shell('Een mooie volgende stap.','Je sollicitatie is goedgekeurd. Fijn dat je er bent.', '<section class="card detail-card"><h2>Welkom bij <span data-company-name></span></h2><p id="applicant-welcome"></p><p><span class="badge approved">Sollicitatie goedgekeurd</span></p><p class="small muted">Je persoonlijke account is klaar. Kies een beschikbaar moment voor een kennismakingsgesprek.</p><a class="btn" href="' + Portal.link('schedule.html') + '">Naar mijn gesprek ' + icon('calendar') + '</a><dl><div class="detail-item"><dt>Naam</dt><dd id="account-name"></dd></div><div class="detail-item"><dt>E-mailadres</dt><dd id="account-email"></dd></div></dl></section>', 'dashboard');
-  put('#applicant-welcome','Bedankt voor je interesse, ' + user.name + '. Ons team heeft je sollicitatie bekeken en kijkt uit naar een kennismaking.');
-  put('#account-name',user.name); put('#account-email',user.email);
-}
-
+const {employeePage,applicationDetail,employeeAppointments,schedulePage,dashboardPage,accountPage,adminOverview,enhanceCompanyForm,loadDepartmentChoices} = makeFeatures({Portal,$,el,put,icon,shell,requireRole,message,busy,empty,statusBadge,dateText,timeText,parseDate,initials,choiceLabel,populateChoices,confirmDialog,todayValue,localDate,removeAccountDialog,employeeHoursEditor,adminPage});
 async function start() {
   await Portal.themeReady;
   if (page === 'index' && !Portal.company) { await indexPage(); return; }
   if (!Portal.validCompany || !Portal.companyInfo) { neutral(Portal.themeError || undefined); return; }
-  try { Portal.session = await Portal.api('/api/session'); }
+  try { Portal.session = await Portal.api('/api/session'); await loadDepartmentChoices(); }
   catch (error) { neutral(error.message); return; }
-  const pages = {index:applyPage,apply:applyPage,login:loginPage,'set-password':setPasswordPage,'verify-email':verifyPage,employee:employeePage,dashboard:dashboardPage,schedule:schedulePage,admin:adminPage};
+  const pages = {index:applyPage,apply:applyPage,login:loginPage,'set-password':setPasswordPage,'verify-email':verifyPage,employee:employeePage,dashboard:dashboardPage,schedule:schedulePage,admin:adminPage,account:accountPage};
   try { await (pages[page] || applyPage)(); }
   catch (error) { neutral('Het portaal kon niet worden geladen. ' + error.message); }
 }

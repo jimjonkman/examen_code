@@ -195,9 +195,11 @@ Voor registratie, uitnodigingen en andere e-mailacties volg je ook **E-mail loka
 
 ### Bestaande database gebruiken
 
-Bewaar je database, `.env` en bestaande `APP_KEY`. Controleer of de `DB_*`-instellingen
-naar jouw bestaande database wijzen. Het databaseschema is ongewijzigd; er is geen migratie nodig.
-Als de tabellen al bestaan, sla je `setup.php` over. Zet `APP_ENV=local`,
+Bewaar je database, `.env` en bestaande `APP_KEY`. Maak eerst een databaseback-up.
+Controleer of de `DB_*`-instellingen naar jouw bestaande database wijzen en voer
+`php scripts/migrate.php` uit. Deze herhaalbare migratie behoudt bestaande accounts,
+dossiers en afspraken en voegt de nieuwe portaalfuncties toe.
+Als de tabellen al bestaan, sla je `setup.php` over. Zet voor lokaal testen `APP_ENV=local`,
 `APP_URL=http://127.0.0.1:8080` en `SESSION_SECURE=false` in `.env` en voer uit:
 
 ```powershell
@@ -228,7 +230,8 @@ Het commando werkt uitsluitend met `APP_ENV=local`.
 
 De beheerder nodigt medewerkers met hun eigen e-mailadres uit via de beheeromgeving.
 Een medewerker ziet alleen sollicitaties van de eigen afdeling binnen het eigen bedrijf.
-Via **Mijn afdeling** kan de medewerker de eigen afdeling wijzigen.
+Via de naam linksonder opent de medewerker **Account-instellingen** om het wachtwoord,
+de eigen afdeling en de werktijden inclusief pauzes te wijzigen.
 Stages en open sollicitaties vallen samen onder **open/intern**.
 
 ## Beheer
@@ -242,6 +245,12 @@ In de beheeromgeving kun je:
 - Kleuren, logo en lettertype wijzigen met een voorbeeld van de huisstijl.
 - E-mailsjablonen per bedrijf aanpassen; de beschikbare variabelen staan bij het formulier.
 - Medewerkers uitnodigen met een afdeling, hun afdeling en weekrooster wijzigen en accounts deactiveren.
+- Werkruimtekleuren per rol en de kleur van beschikbare kalenderdagen instellen.
+- Afdelingen toevoegen, hernoemen, openen/sluiten voor sollicitaties en ongebruikte afdelingen verwijderen.
+- Per afdeling een sollicitatielink kopiëren voor de bedrijfswebsite; de afdeling staat daarmee vast in het sollicitatieformulier.
+- Sollicitaties en gesprekken van alle afdelingen per bedrijf bekijken, interne notities toevoegen
+  en sollicitanten verwijderen met een wachttijd van zes maanden voor opnieuw solliciteren.
+- Feedback na gesprekken als grafiek per medewerker en voor het hele bedrijf bekijken.
 
 Een uitgenodigde medewerker ontvangt via de mailworker een eenmalige wachtwoordlink.
 Een gedeactiveerd account krijgt geen toegang meer. Het uitschakelen van een bedrijf
@@ -270,14 +279,25 @@ Het instellen van `APP_ENV=production` verwijdert een eerder aangemaakt testacco
 Een goedgekeurde sollicitant kan na inloggen bij de medewerker plannen die de sollicitatie
 heeft goedgekeurd. De agenda toont slots van 30 minuten tot maximaal 90 dagen vooruit.
 De tijden worden weergegeven in **Europe/Amsterdam** en opgeslagen in UTC.
+Beschikbare kalenderdagen krijgen een gekleurd bolletje. De beheerder stelt die kleur in.
 
 Nieuwe medewerkers krijgen via de beheeromgeving standaard werktijden van maandag
-tot en met vrijdag, 09:00–17:00. De beheerder kan dit rooster per medewerker aanpassen.
+tot en met vrijdag, 09:00–17:00. De beheerder en de medewerker kunnen het rooster
+tot op de minuut aanpassen, meerdere tijdvakken per dag toevoegen en pauzes aftrekken.
 Zonder werktijden zijn er geen beschikbare slots.
 
 De sollicitant kan één actieve afspraak hebben, deze annuleren en daarna opnieuw boeken.
 Een medewerker ziet de eigen gesprekken en kan die annuleren. Slots die inmiddels zijn
 geboekt worden geweigerd; de gebruiker kan daarna een ander moment kiezen.
+Een sollicitant kan een bericht bij de eerste afspraak plaatsen. Na afloop beoordeelt
+de medewerker het gesprek: positief maakt een tweede gesprek door die medewerker mogelijk;
+afwijzen sluit de sollicitatie en zet automatisch een afwijzingsmail klaar.
+Een tweede gesprek kan de sollicitant niet zelf boeken.
+
+Na een afgelopen gesprek kan de sollicitant eenmalig feedback geven. Alleen beheerders
+zien de scores en opmerkingen. Via het eigen overzicht kan de sollicitant na twee
+werkdagen een statusvraag per e-mail sturen; een volgende vraag kan na opnieuw twee werkdagen.
+Werkdagen tellen maandag tot en met vrijdag, zonder feestdagenkalender.
 
 Boeken en annuleren zetten ieder een e-mail voor de sollicitant en de medewerker klaar.
 De mail bevat een agenda-uitnodiging of agenda-annulering die in Outlook kan worden geopend.
@@ -336,7 +356,9 @@ Bevestigings- en wachtwoordlinks zijn eenmalig en 48 uur geldig.
 Een ingelogde sollicitant kan de goedkeuringsstatus en de eigen afspraak bekijken.
 De sollicitant kan het eigen account met wachtwoordbevestiging verwijderen. Bij een
 actieve afspraak ontvangt de medewerker een agenda-annulering zonder de verwijderde
-sollicitantgegevens.
+sollicitantgegevens. Alleen naam en e-mailadres blijven per bedrijf nog zes maanden
+bewaard. Een match op het e-mailadres of de genormaliseerde volledige naam blokkeert
+een nieuwe sollicitatie gedurende die termijn.
 
 ## Onderhoud
 
@@ -352,6 +374,8 @@ php scripts/cleanup.php
 Dit verwijdert afgewezen dossiers waarvan de beoordeling ouder is dan `RETENTION_DAYS`
 en nog onbevestigde aanvragen die ouder zijn dan die termijn. De standaard is 28 dagen.
 Bijbehorende accounts, documenten en relevante wachtrijgegevens worden verwijderd.
+Daarbij blijft dezelfde beperkte registratie van naam en e-mailadres zes maanden
+bewaard. Het cleanup-commando wist ook verlopen registraties uit deze blokkeerlijst.
 Goedgekeurde dossiers en recentere aanvragen blijven staan. Verlopen technische gegevens
 worden ook opgeruimd. Alleen het instellen van de termijn voert geen opschoning uit.
 
@@ -366,11 +390,16 @@ php tests/run.php
 php tests/calendar.php
 php tests/smtp.php
 node tests/theme.mjs
+node tests/frontend.mjs
+node tests/application-department.mjs
+php tests/lifecycle.php
+php tests/scheduling.php
 ```
 
 Zie [het testplan](docs/testplan.md) voor de gecontroleerde flows en browseracceptatie,
 [het ontwerp](docs/ontwerp.md) voor de architectuur en [beveiliging en privacy](docs/beveiliging-en-privacy.md)
 voor de technische maatregelen en onderhoudsgrenzen.
+De nieuwe bediening en migratie staan in [de portaaluitbreidingen](docs/portaal-uitbreidingen.md).
 
 ## Bestanden
 

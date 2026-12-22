@@ -87,13 +87,16 @@ final class Theme
 
     private static function defaults(): array
     {
-        return ['primary_color' => '#263444', 'secondary_color' => '#52657b', 'font_family' => 'system-ui', 'font_file' => null, 'logo' => null];
+        return ['primary_color' => '#263444', 'secondary_color' => '#52657b',
+            'workspace_applicant_color' => '#263c3b', 'workspace_employee_color' => '#254b73',
+            'workspace_admin_color' => '#583978', 'calendar_color' => '#263c3b',
+            'font_family' => 'system-ui', 'font_file' => null, 'logo' => null];
     }
 
     private static function validate(array $values, string $directory, bool $strict): array
     {
         $result = self::defaults();
-        foreach (['primary_color', 'secondary_color'] as $key) {
+        foreach (['primary_color', 'secondary_color', 'workspace_applicant_color', 'workspace_employee_color', 'workspace_admin_color', 'calendar_color'] as $key) {
             if (isset($values[$key]) && is_string($values[$key]) && preg_match('/^#[a-fA-F0-9]{6}$/D', $values[$key])) {
                 $result[$key] = strtolower((string) $values[$key]);
             } elseif ($strict && isset($values[$key]) && $values[$key] !== '') {

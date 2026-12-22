@@ -20,6 +20,7 @@ final class LocalTestAdmin
                 $query = $database->prepare('INSERT INTO companies (name, slug, mail_from_name, mail_from_address) VALUES (?, ?, ?, ?)');
                 $query->execute(['Scabro', 'scabro', 'Scabro', 'test@admin.nl']);
                 $company = ['id' => (int) $database->lastInsertId()];
+                Department::seedDefaults($database, (int) $company['id']);
             }
 
             $query = $database->prepare('SELECT role FROM users WHERE company_id = ? AND email = ? FOR UPDATE');

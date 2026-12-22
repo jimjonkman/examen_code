@@ -7,12 +7,25 @@ final class Mailer
         'verify_email' => ['Bevestig je e-mailadres', "Beste {name},\n\nBedankt voor je sollicitatie bij {company_name}. Bevestig je e-mailadres via deze eenmalige link (48 uur geldig):\n{verification_url}\n\nEen medewerker beoordeelt daarna je sollicitatie."],
         'application_received' => ['Sollicitatie ontvangen', "Beste {name},\n\nJe sollicitatie bij {company_name} is ontvangen. Je ontvangt een bericht zodra deze is beoordeeld."],
         'application_rejected' => ['Reactie op je sollicitatie', "Beste {name},\n\nBedankt voor je interesse in {company_name}. We hebben besloten niet verder te gaan met je sollicitatie. We wensen je veel succes."],
+        'application_approved' => ['Je sollicitatie is goedgekeurd', "Beste {name},\n\nJe sollicitatie bij {company_name} is goedgekeurd. We maken graag kennis met je. Stel binnen 48 uur je wachtwoord in via deze eenmalige link:\n{setup_url}\n\nDaarna kun je in het portaal je eerste gesprek inplannen."],
         'set_password' => ['Stel je wachtwoord in', "Beste {name},\n\nJe krijgt toegang tot het portaal van {company_name}. Stel binnen 48 uur een wachtwoord in via deze eenmalige link:\n{setup_url}\n\nNa het inloggen kun je verder in het portaal."],
         'appointment_confirmation' => ['Bevestiging van je gesprek', "Beste {name},\n\nJe gesprek bij {company_name} met {employee_name} staat gepland op {starts_at}. Je ziet de afspraak ook in het portaal.\n\nOpen de agenda-uitnodiging in Outlook of een andere agenda. Wil je annuleren? Doe dit in het portaal; antwoorden via je agenda worden niet verwerkt in het portaal."],
+        'appointment_second' => ['Uitnodiging voor je tweede gesprek', "Beste {name},\n\nBedankt voor het prettige eerste gesprek bij {company_name}. Je tweede gesprek met {employee_name} staat gepland op {starts_at}. Je ziet deze afspraak ook in het portaal en in de meegestuurde agenda-uitnodiging."],
         'appointment_cancelled' => ['Je gesprek is geannuleerd', "Beste {name},\n\nJe gesprek bij {company_name} op {starts_at} is geannuleerd. Je kunt in het portaal een nieuw moment kiezen. De meegestuurde agenda-annulering hoort bij deze afspraak."],
         'employee_appointment_confirmation' => ['Sollicitatiegesprek met {applicant_name}', "Beste {name},\n\nEr is bij {company_name} een sollicitatiegesprek met {applicant_name} ingepland op {starts_at}.\n\nOpen de agenda-uitnodiging in Outlook of een andere agenda. Je ziet de afspraak ook in het medewerkersportaal. Annuleer via het portaal; antwoorden via je agenda worden niet verwerkt in het portaal."],
+        'employee_appointment_second' => ['Tweede gesprek met {applicant_name}', "Beste {name},\n\nHet tweede sollicitatiegesprek met {applicant_name} bij {company_name} staat gepland op {starts_at}. Je ziet de afspraak in het portaal en in de meegestuurde agenda-uitnodiging.\n\nBericht van de sollicitant: {applicant_message}"],
         'employee_appointment_cancelled' => ['Sollicitatiegesprek met {applicant_name} geannuleerd', "Beste {name},\n\nHet sollicitatiegesprek met {applicant_name} bij {company_name} op {starts_at} is geannuleerd. De meegestuurde agenda-annulering hoort bij deze afspraak. Je ziet de wijziging ook in het medewerkersportaal."],
+        'application_status_request' => ['Statusvraag van {applicant_name}', "Beste {name},\n\n{applicant_name} ({applicant_email}) vraagt naar de status van de sollicitatie bij {company_name}. Bekijk het dossier in het portaal:\n{portal_url}\n\nNeem contact op met de sollicitant voor een update."],
     ];
+
+    public static function templates(): array
+    {
+        $result = [];
+        foreach (self::TEMPLATES as $key => [$subject, $body]) {
+            $result[$key] = ['subject' => $subject, 'body' => $body];
+        }
+        return $result;
+    }
 
     public static function queue(PDO $database, array $company, string $to, string $template, array $variables, ?array $calendar = null): void
     {
@@ -26,6 +39,17 @@ final class Mailer
             $subject = (string) ($configured[$template]['subject'] ?? $subject);
             $body = (string) ($configured[$template]['body'] ?? $body);
         }
+        foreach (['setup_url' => 'Stel je wachtwoord in', 'verification_url' => 'Bevestig je e-mailadres'] as $key => $label) {
+            if (isset($variables[$key]) && !str_contains($body, '{' . $key . '}')) {
+                $body .= "\n\n" . $label . ': ' . $variables[$key];
+            }
+        }
+        // Afspraken bevatten hun werkelijke datum ook wanneer een eigen tekst geen invulveld gebruikt.
+        if (str_starts_with($template, 'appointment_') || str_starts_with($template, 'employee_appointment_')) {
+            if (isset($variables['starts_at']) && !str_contains($body, '{starts_at}')) {
+                $body .= "\n\nDatum en tijd: " . $variables['starts_at'];
+            }
+        }
         $replacements = [];
         foreach ($variables as $name => $value) {
             $replacements['{' . $name . '}'] = (string) $value;
@@ -34,6 +58,10 @@ final class Mailer
             'from_address' => $company['mail_from_address'], 'from_name' => $company['mail_from_name'],
             'subject' => strtr($subject, $replacements), 'body' => strtr($body, $replacements),
         ];
+        // Interne koppeling blijft binnen het versleutelde bericht, ook bij een sjabloon zonder e-mailadres.
+        if (isset($variables['applicant_email']) && filter_var($variables['applicant_email'], FILTER_VALIDATE_EMAIL)) {
+            $message['applicant_email'] = strtolower($variables['applicant_email']);
+        }
         if ($calendar !== null) {
             self::validateCalendar($calendar);
             $message['calendar'] = $calendar;

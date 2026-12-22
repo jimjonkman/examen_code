@@ -1,5 +1,40 @@
 # Verificatie van de afronding
 
+## Portaaluitbreidingen — 22 december 2026
+
+Getest met PHP 8.3.38, lokale MariaDB en Node.js 24.21.0. De echte applicatiedatabase
+en externe mailontvangers zijn niet gebruikt. De integratiesuite maakt een willekeurige
+eigen `test_portal_*` database en ruimt deze, de testserver en de eigen bestanden op.
+
+| Controle | Resultaat |
+| --- | --- |
+| `php tests/run.php` | 19/19 |
+| `php tests/calendar.php` | 9/9 |
+| `php tests/smtp.php` | 7/7 |
+| `php tests/lifecycle.php` | 4/4 |
+| `php tests/scheduling.php` | 8/8 |
+| `node tests/frontend.mjs` | 4/4 |
+| `node tests/theme.mjs` | 8/8 |
+| `node tests/application-department.mjs` | 6/6 |
+| `php tests/integration.php` met expliciete testconfiguratie | 15/15 scenario's |
+| PHP- en JavaScript-syntax | Geslaagd |
+
+De 15 scenario's controleren een bestaande database tweemaal migreren met behoud van
+gegevens en een vers schema met herhaalde seeding; bedrijfs- en afdelingsrechten;
+interne notities en PDF-weergave; afdelingsbeheer; accountinstellingen; rolkleuren,
+kalenderkleur en e-mailsjablonen; statusvragen en afwijzingsmail; pauzes en gecontroleerde
+gespreksrondes; feedbackprivacy; dossierverwijdering, zesmaandenblokkade en opschoning.
+De aanvullende afdelingslinktests controleren vaste afdelingen, afwijkende invoer,
+bedrijfsgrenzen, hernoemen, sluiten/heropenen en stage/open sollicitaties binnen open/intern.
+Een aangepaste annuleringsmail bewaart na verwijdering geen naam, e-mailadres of
+afspraakbericht van de sollicitant. Niet-gerelateerde wachtrijberichten blijven bewaard.
+
+Visuele browseracceptatie kon niet worden uitgevoerd: de browserhost ontbrak en de
+native vensterkoppeling gaf een fout. Echte SMTP-aflevering, Outlook en de uiteindelijke
+HTTPS-host blijven afzonderlijke acceptatiestappen.
+
+## Eerdere verificatie
+
 Uitgevoerd op **30 oktober 2026** met synthetische gegevens in een aparte lokale
 testdatabase. De tests gebruiken tijdelijke PHP-servers en een SMTP-mock op loopback.
 De bestaande applicatiedatabase en externe mailontvangers zijn niet gebruikt.

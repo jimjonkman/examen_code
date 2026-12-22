@@ -28,6 +28,15 @@ try {
     if ($method === 'GET' && $path === '/api/session') {
         Auth::session();
     }
+    if ($method === 'GET' && $path === '/api/departments') {
+        Department::index();
+    }
+    if ($path === '/api/application-context') {
+        match ($method) {
+            'GET' => Department::context(),
+            default => Http::error('Deze methode is niet toegestaan.', 405),
+        };
+    }
     if ($method === 'POST' && str_starts_with($path, '/api/auth/')) {
         match ($path) {
             '/api/auth/login' => Auth::login(),
@@ -44,10 +53,24 @@ try {
             default => Http::error('Deze methode is niet toegestaan.', 405),
         };
     }
+    if ($method === 'GET' && $path === '/api/applications/mine') {
+        ApplicationController::mine();
+    }
+    if (preg_match('~^/api/applications/([1-9][0-9]*)/notes$~D', $path, $matches)) {
+        match ($method) {
+            'GET' => ApplicationController::notes((int) $matches[1]),
+            'POST' => ApplicationController::addNote((int) $matches[1]),
+            default => Http::error('Deze methode is niet toegestaan.', 405),
+        };
+    }
+    if ($method === 'POST' && preg_match('~^/api/applications/([1-9][0-9]*)/status-request$~D', $path, $matches)) {
+        ApplicationController::requestStatus((int) $matches[1]);
+    }
     if (preg_match('~^/api/applications/([1-9][0-9]*)$~D', $path, $matches)) {
         match ($method) {
             'GET' => ApplicationController::show((int) $matches[1]),
             'PATCH' => ApplicationController::review((int) $matches[1]),
+            'DELETE' => ApplicationController::delete((int) $matches[1]),
             default => Http::error('Deze methode is niet toegestaan.', 405),
         };
     }
@@ -56,6 +79,9 @@ try {
     }
     if ($method === 'GET' && $path === '/api/slots') {
         SchedulingController::slots();
+    }
+    if ($method === 'GET' && $path === '/api/availability') {
+        SchedulingController::availability();
     }
     if ($path === '/api/appointments') {
         match ($method) {
@@ -67,12 +93,45 @@ try {
     if ($method === 'DELETE' && preg_match('~^/api/appointments/([1-9][0-9]*)$~D', $path, $matches)) {
         SchedulingController::cancel((int) $matches[1]);
     }
+    if ($method === 'PATCH' && preg_match('~^/api/appointments/([1-9][0-9]*)/outcome$~D', $path, $matches)) {
+        SchedulingController::outcome((int) $matches[1]);
+    }
+    if ($method === 'POST' && preg_match('~^/api/appointments/([1-9][0-9]*)/feedback$~D', $path, $matches)) {
+        FeedbackController::create((int) $matches[1]);
+    }
+    if ($method === 'GET' && $path === '/api/admin/feedback') {
+        FeedbackController::summary();
+    }
     if ($method === 'DELETE' && $path === '/api/account') {
         Auth::deleteAccount();
     }
     if ($path === '/api/account/department') {
         match ($method) {
             'PATCH' => Auth::updateDepartment(),
+            default => Http::error('Deze methode is niet toegestaan.', 405),
+        };
+    }
+    if ($method === 'PATCH' && $path === '/api/account/password') {
+        Auth::changePassword();
+    }
+    if ($path === '/api/account/working-hours') {
+        match ($method) {
+            'GET' => SchedulingController::workingHours(),
+            'PATCH' => SchedulingController::updateWorkingHours(),
+            default => Http::error('Deze methode is niet toegestaan.', 405),
+        };
+    }
+    if ($path === '/api/admin/departments') {
+        match ($method) {
+            'GET' => Department::adminIndex(),
+            'POST' => Department::create(),
+            default => Http::error('Deze methode is niet toegestaan.', 405),
+        };
+    }
+    if (preg_match('~^/api/admin/departments/([1-9][0-9]*)$~D', $path, $matches)) {
+        match ($method) {
+            'PATCH' => Department::update((int) $matches[1]),
+            'DELETE' => Department::delete((int) $matches[1]),
             default => Http::error('Deze methode is niet toegestaan.', 405),
         };
     }

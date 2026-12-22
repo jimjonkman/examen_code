@@ -19,6 +19,18 @@ CREATE TABLE companies (
     CONSTRAINT ck_companies_active CHECK (is_active IN (0, 1))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE departments (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    company_id BIGINT UNSIGNED NOT NULL,
+    code VARCHAR(64) NOT NULL,
+    name VARCHAR(160) NOT NULL,
+    is_active TINYINT(1) NOT NULL DEFAULT 1,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_departments_company_code (company_id, code),
+    CONSTRAINT fk_departments_company FOREIGN KEY (company_id) REFERENCES companies (id),
+    CONSTRAINT ck_departments_active CHECK (is_active IN (0, 1))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE users (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     company_id BIGINT UNSIGNED NOT NULL,
@@ -38,8 +50,6 @@ CREATE TABLE users (
     KEY ix_users_company_role (company_id, role, is_active),
     CONSTRAINT fk_users_company FOREIGN KEY (company_id) REFERENCES companies (id),
     CONSTRAINT ck_users_active CHECK (is_active IN (0, 1)),
-    CONSTRAINT ck_users_department CHECK (department IS NULL OR department IN
-        ('assembly-technician', 'bodyshop-coating-technician', 'production-employee-drones', 'open/intern')),
     CONSTRAINT ck_users_change_password CHECK (must_change_password IN (0, 1))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -57,6 +67,7 @@ CREATE TABLE applications (
     status ENUM('pending', 'approved', 'rejected') NOT NULL DEFAULT 'pending',
     reviewed_by BIGINT UNSIGNED NULL,
     reviewed_at DATETIME NULL,
+    last_status_requested_at DATETIME NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     UNIQUE KEY uq_applications_company_id (company_id, id),
@@ -64,8 +75,6 @@ CREATE TABLE applications (
     KEY ix_applications_company_status (company_id, status, created_at),
     KEY ix_applications_company_department (company_id, department, status, created_at),
     KEY ix_applications_company_reviewer (company_id, reviewed_by),
-    CONSTRAINT ck_applications_position CHECK (position IN
-        ('assembly-technician', 'bodyshop-coating-technician', 'production-employee-drones', 'mbo-hbo-internship', 'open-application')),
     CONSTRAINT fk_applications_company FOREIGN KEY (company_id) REFERENCES companies (id),
     CONSTRAINT fk_applications_user FOREIGN KEY (company_id, user_id)
         REFERENCES users (company_id, id) ON DELETE CASCADE,
@@ -114,7 +123,10 @@ CREATE TABLE appointments (
     employee_id BIGINT UNSIGNED NOT NULL,
     starts_at DATETIME NOT NULL,
     ends_at DATETIME NOT NULL,
-    status ENUM('scheduled', 'cancelled') NOT NULL DEFAULT 'scheduled',
+    status ENUM('scheduled', 'cancelled', 'completed') NOT NULL DEFAULT 'scheduled',
+    round TINYINT UNSIGNED NOT NULL DEFAULT 1,
+    outcome ENUM('pending', 'approved', 'rejected') NOT NULL DEFAULT 'pending',
+    applicant_message TEXT NULL,
     outlook_event_id VARCHAR(512) NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     -- NULL neemt niet deel aan de unieke index: annuleren maakt opnieuw boeken mogelijk.
@@ -133,6 +145,52 @@ CREATE TABLE appointments (
     CONSTRAINT fk_appointments_employee FOREIGN KEY (company_id, employee_id)
         REFERENCES users (company_id, id),
     CONSTRAINT ck_appointments_interval CHECK (ends_at > starts_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE applicant_cooldowns (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    company_id BIGINT UNSIGNED NOT NULL,
+    name VARCHAR(160) NOT NULL,
+    email VARCHAR(254) NOT NULL,
+    expires_at DATETIME NOT NULL,
+    PRIMARY KEY (id),
+    KEY ix_cooldowns_company_email (company_id, email, expires_at),
+    KEY ix_cooldowns_company_name (company_id, name, expires_at),
+    KEY ix_cooldowns_expiry (expires_at),
+    CONSTRAINT fk_cooldowns_company FOREIGN KEY (company_id) REFERENCES companies (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE application_notes (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    company_id BIGINT UNSIGNED NOT NULL,
+    application_id BIGINT UNSIGNED NOT NULL,
+    author_id BIGINT UNSIGNED NULL,
+    body TEXT NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY ix_notes_application (company_id, application_id, created_at),
+    CONSTRAINT fk_notes_application FOREIGN KEY (company_id, application_id) REFERENCES applications (company_id, id) ON DELETE CASCADE,
+    CONSTRAINT fk_notes_author FOREIGN KEY (author_id) REFERENCES users (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE application_feedback (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    company_id BIGINT UNSIGNED NOT NULL,
+    application_id BIGINT UNSIGNED NOT NULL,
+    appointment_id BIGINT UNSIGNED NOT NULL,
+    employee_id BIGINT UNSIGNED NOT NULL,
+    communication TINYINT UNSIGNED NOT NULL,
+    clarity TINYINT UNSIGNED NOT NULL,
+    respect TINYINT UNSIGNED NOT NULL,
+    comment TEXT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_feedback_appointment (company_id, appointment_id),
+    KEY ix_feedback_employee (company_id, employee_id),
+    CONSTRAINT fk_feedback_application FOREIGN KEY (company_id, application_id) REFERENCES applications (company_id, id) ON DELETE CASCADE,
+    CONSTRAINT fk_feedback_appointment FOREIGN KEY (appointment_id) REFERENCES appointments (id) ON DELETE CASCADE,
+    CONSTRAINT fk_feedback_employee FOREIGN KEY (company_id, employee_id) REFERENCES users (company_id, id),
+    CONSTRAINT ck_feedback_scores CHECK (communication BETWEEN 1 AND 5 AND clarity BETWEEN 1 AND 5 AND respect BETWEEN 1 AND 5)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE company_outlook_settings (
@@ -168,3 +226,9 @@ CREATE TABLE mail_queue (
     KEY ix_mail_queue_ready (sent_at, available_at, attempts),
     CONSTRAINT fk_mail_queue_company FOREIGN KEY (company_id) REFERENCES companies (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE schema_migrations (
+    version VARCHAR(80) NOT NULL PRIMARY KEY,
+    applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+INSERT INTO schema_migrations (version) VALUES ('20261222_portal_features');

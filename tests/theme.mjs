@@ -86,6 +86,7 @@ test('preview themes stay local and remain readable for dark, pale and saturated
   ];
   const textPairs = [
     ['--on-primary','--primary'],
+    ['--on-calendar','--calendar-color'],
     ['--on-secondary','--secondary'],
     ['--primary-text','--paper'],
     ['--primary-text','--surface-accent'],
@@ -104,6 +105,7 @@ test('preview themes stay local and remain readable for dark, pale and saturated
   assert.deepEqual([...current.root.values],savedRoot,'Editing another company must not recolor the admin workspace');
 });
 
+
 test('invalid company links and failed theme responses do not apply another company theme',async () => {
   for (const slug of ['', '../scabro']) {
     const current = page({slug});
@@ -116,6 +118,18 @@ test('invalid company links and failed theme responses do not apply another comp
   assert.equal(missing.Portal.validCompany,false);
   assert.equal(missing.Portal.companyInfo,undefined);
   assert.equal(missing.root.values.size,0);
+});
+
+test('calendar colors are company specific and retain readable date numbers',async () => {
+  for (const calendar_color of ['#ffffff','#000000','#777777','#ffff00','#33546b']) {
+    const current = page({theme:{...scabro,calendar_color}});
+    await current.Portal.themeReady;
+    assert.equal(current.root.values.get('--calendar-color'),calendar_color);
+    assert.ok(contrastRatio(current.root.values.get('--on-calendar'),calendar_color) >= 4.5);
+  }
+  const invalid = page({theme:{...scabro,calendar_color:'url(https://example.invalid/track)'}});
+  await invalid.Portal.themeReady;
+  assert.equal(invalid.root.values.get('--calendar-color'),scabro.primary_color);
 });
 
 test('external, traversing and unsupported font URLs are never loaded',async () => {

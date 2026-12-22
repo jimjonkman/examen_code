@@ -7,7 +7,7 @@ final class AppointmentNotifications
     {
         $calendar = CalendarInvitation::make($company, $appointment, $employee, $applicant, $cancelled);
         $variables = self::variables($appointment, $employee, $applicant);
-        $template = $cancelled ? 'appointment_cancelled' : 'appointment_confirmation';
+        $template = $cancelled ? 'appointment_cancelled' : ((int) ($appointment['round'] ?? 1) === 2 ? 'appointment_second' : 'appointment_confirmation');
         // Samen met de afspraak in dezelfde transactie: beide ontvangers of geen.
         Mailer::queue($db, $company, $applicant['email'], $template, ['name' => $applicant['name']] + $variables, $calendar);
         Mailer::queue($db, $company, $employee['email'], 'employee_' . $template, ['name' => $employee['name']] + $variables, $calendar);
@@ -39,7 +39,7 @@ final class AppointmentNotifications
         }
         // Verwijder nog niet verzonden medewerkersmails over deze sollicitant.
         // De versleutelde outbox bevat geen doorzoekbare persoonsgegevens.
-        $query = $db->prepare("SELECT id, template, payload FROM mail_queue WHERE company_id = ? AND sent_at IS NULL AND template IN ('employee_appointment_confirmation', 'employee_appointment_cancelled') FOR UPDATE");
+        $query = $db->prepare("SELECT id, template, payload FROM mail_queue WHERE company_id = ? AND sent_at IS NULL AND template IN ('employee_appointment_confirmation', 'employee_appointment_second', 'employee_appointment_cancelled') FOR UPDATE");
         $query->execute([$company['id']]);
         foreach ($query->fetchAll(PDO::FETCH_ASSOC) as $queued) {
             try {
@@ -65,6 +65,8 @@ final class AppointmentNotifications
         foreach ($active as $appointment) {
             $employee = ['name' => $appointment['employee_name'], 'email' => $appointment['employee_email']];
             $anonymous = ['name' => 'een verwijderde sollicitant'];
+            // Een eigen annuleringssjabloon mag geen oud toegankelijkheidsbericht bewaren.
+            $appointment['applicant_message'] = '';
             // Alleen de medewerker krijgt deze annulering. De oorspronkelijke
             // sollicitant en diens e-mailadres komen niet in de nieuwe payload.
             $calendar = CalendarInvitation::make($company, $appointment, $employee, $anonymous, true, false);
@@ -79,6 +81,9 @@ final class AppointmentNotifications
         return [
             'applicant_name' => $applicant['name'], 'employee_name' => $employee['name'],
             'starts_at' => $start->format('d-m-Y H:i') . ' (Europe/Amsterdam)',
+            'appointment_date' => $start->format('d-m-Y'), 'appointment_time' => $start->format('H:i'),
+            'applicant_message' => $appointment['applicant_message'] ?? '',
+            'round' => (int) ($appointment['round'] ?? 1),
         ];
     }
 }

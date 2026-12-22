@@ -8,7 +8,8 @@ beheerder moet beheren. De bewaartermijn is een applicatie-instelling.
 De server controleert bij een verzoek de actieve bedrijfscontext, de sessie en de rol.
 Medewerkers zien sollicitaties van hun eigen afdeling binnen hun eigen bedrijf.
 Een sollicitant kan alleen de eigen afspraken beheren. De beheerrol heeft bewust
-portaalbrede toegang tot bedrijven en medewerkers.
+portaalbrede toegang tot bedrijven, medewerkers, sollicitaties, documenten, notities,
+gesprekken en feedback. Feedbackscores en opmerkingen zijn alleen voor beheerders zichtbaar.
 
 Wachtwoorden worden gehasht met bcrypt. Een nieuwe sollicitant heeft geen wachtwoord;
 eerst volgen e-mailverificatie en goedkeuring. De eenmalige links zijn 48 uur geldig,
@@ -33,7 +34,8 @@ De applicatie begrenst herhaalde login-, registratie- en tokenverzoeken.
 CV en motivatie zijn beperkt tot PDF of DOCX en maximaal 5 MB per bestand. De backend
 controleert inhoud, type en structuur. De opslag gebruikt willekeurige bestandsnamen
 buiten `public/`. Een documentdownload voert opnieuw de toegangscontrole uit en levert
-het bestand als bijlage; interne opslagpaden horen niet bij de API-antwoorden.
+het bestand als bijlage of een PDF inline met beperkte CSP en zonder caching;
+interne opslagpaden horen niet bij de API-antwoorden.
 
 Logo's en lettertypen hebben aparte type- en groottecontroles. SVG-bestanden worden
 op actieve inhoud, externe verwijzingen en onveilige constructies gecontroleerd.
@@ -73,6 +75,12 @@ back-ups verdwijnen en hoe een herstel met eerdere verwijderingen omgaat.
 Een ingelogde sollicitant kan het eigen account na wachtwoordbevestiging verwijderen.
 Documenten en afspraken worden verwijderd; een benodigde agenda-annulering voor de
 medewerker bevat geen naam of e-mailadres van de verwijderde sollicitant.
+Ook een bevoegde medewerker of beheerder kan een dossier verwijderen. Dossiernotities,
+feedback, tokens en relevante outboxkopieën verdwijnen mee. Per bedrijf blijven uitsluitend
+de genormaliseerde naam en het e-mailadres zes kalendermaanden bewaard, met vervaldatum,
+om nieuwe aanvragen op hetzelfde e-mailadres of dezelfde volledige naam te blokkeren.
+Dit geldt ook bij automatische dossieropschoning. Verlopen registraties worden niet meer
+als blokkade gebruikt; de periodieke cleanup verwijdert ze daadwerkelijk uit de database.
 
 De organisatie bepaalt welke gegevens nodig zijn en hoe betrokkenen worden geïnformeerd.
 De formulieren vragen naam, e-mailadres, sollicitatierichting, cv en motivatie.

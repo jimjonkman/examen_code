@@ -24,6 +24,7 @@ final class AdminController
                 $statement = $db->prepare('INSERT INTO companies (name, slug, mail_from_name, mail_from_address, is_active, mail_templates) VALUES (?, ?, ?, ?, ?, ?)');
                 $statement->execute(array_values($values));
                 $companyId = (int) $db->lastInsertId();
+                Department::seedDefaults($db, $companyId);
                 self::writeOutlook($db, $companyId, $outlook);
                 self::saveTheme($values['slug'], $input);
                 $statement = $db->prepare('SELECT * FROM companies WHERE id = ?');
@@ -110,7 +111,7 @@ final class AdminController
             Http::error('Vul een geldig e-mailadres in.', 422);
         }
         try {
-            $department = Department::validate($input['department'] ?? null);
+            $department = Department::validate($input['department'] ?? null, $companyId);
             $hours = self::workingHours($input['working_hours'] ?? self::defaultHours());
             $employeeId = Database::transaction(function (PDO $db) use ($companyId, $name, $email, $department, $hours): int {
                 $statement = $db->prepare('SELECT * FROM companies WHERE id = ? AND is_active = 1 FOR UPDATE');
@@ -119,6 +120,7 @@ final class AdminController
                 if (!$company) {
                     throw new DomainException('Het bedrijf moet actief zijn om medewerkers toe te voegen.', 409);
                 }
+                Department::validate($department, $companyId);
                 $statement = $db->prepare("INSERT INTO users (company_id, role, name, email, department, password_hash, must_change_password, is_active) VALUES (?, 'employee', ?, ?, ?, NULL, 0, 1)");
                 $statement->execute([$companyId, $name, $email, $department]);
                 $id = (int) $db->lastInsertId();
@@ -148,9 +150,11 @@ final class AdminController
         $input = Http::input();
         $companyId = self::companyId($input['company_id'] ?? null);
         try {
-            $department = array_key_exists('department', $input) ? Department::validate($input['department']) : null;
+            $department = array_key_exists('department', $input) ? Department::validate($input['department'], $companyId) : null;
             $hours = array_key_exists('working_hours', $input) ? self::workingHours($input['working_hours']) : null;
             Database::transaction(function (PDO $db) use ($input, $companyId, $id, $department, $hours): void {
+                $db->prepare('SELECT id FROM companies WHERE id = ? FOR UPDATE')->execute([$companyId]);
+                if ($department !== null) Department::validate($department, $companyId);
                 $statement = $db->prepare("SELECT id, department, is_active FROM users WHERE id = ? AND company_id = ? AND role = 'employee' FOR UPDATE");
                 $statement->execute([$id, $companyId]);
                 $employee = $statement->fetch(PDO::FETCH_ASSOC);
@@ -204,7 +208,7 @@ final class AdminController
             if (!is_array($templates) || array_is_list($templates) && $templates !== []) {
                 throw new DomainException('E-mailsjablonen moeten een object zijn.', 422);
             }
-            $allowed = ['verify_email', 'application_received', 'application_rejected', 'set_password', 'appointment_confirmation', 'appointment_cancelled', 'employee_appointment_confirmation', 'employee_appointment_cancelled'];
+            $allowed = array_keys(Mailer::templates());
             foreach ($templates as $key => $template) {
                 if (!in_array($key, $allowed, true) || !is_array($template) || !isset($template['subject'], $template['body'])
                     || !is_string($template['subject']) || !is_string($template['body'])
@@ -233,7 +237,7 @@ final class AdminController
         if (!is_array($nested)) {
             throw new DomainException('Het thema moet geldige JSON bevatten.', 422);
         }
-        foreach (['primary_color', 'secondary_color', 'font_family'] as $key) {
+        foreach (['primary_color', 'secondary_color', 'font_family', 'workspace_applicant_color', 'workspace_employee_color', 'workspace_admin_color', 'calendar_color'] as $key) {
             if (array_key_exists($key, $nested) || array_key_exists($key, $input)) {
                 $theme[$key] = $nested[$key] ?? $input[$key];
             }
@@ -295,6 +299,7 @@ final class AdminController
         $company['id'] = (int) $company['id'];
         $company['is_active'] = (int) $company['is_active'];
         $company['mail_templates'] = json_decode((string) ($company['mail_templates'] ?? ''), true) ?: new stdClass();
+        $company['mail_template_defaults'] = Mailer::templates();
         $company['theme'] = Theme::read($company['slug']);
         $company['outlook'] = self::readOutlook((int) $company['id']);
         $company['application_url'] = Http::url('/apply.html', ['company' => $company['slug']]);
@@ -341,44 +346,11 @@ final class AdminController
 
     private static function workingHours(mixed $hours): array
     {
-        if (is_string($hours)) {
-            $hours = json_decode($hours, true);
-        }
-        if (!is_array($hours) || count($hours) > 28) {
-            throw new DomainException('Werktijden moeten een lijst met maximaal 28 intervallen zijn.', 422);
-        }
-        $result = [];
-        foreach ($hours as $hour) {
-            if (!is_array($hour)) {
-                throw new DomainException('Ongeldige werktijden.', 422);
-            }
-            $day = filter_var($hour['weekday'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 7]]);
-            $start = self::text($hour['start_time'] ?? '');
-            $end = self::text($hour['end_time'] ?? '');
-            if (!$day || !preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d(?::00)?$/D', $start)
-                || !preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d(?::00)?$/D', $end)
-                || substr($start, 0, 5) >= substr($end, 0, 5)) {
-                throw new DomainException('Gebruik weekdagen 1–7 en geldige begin- en eindtijden op dezelfde dag.', 422);
-            }
-            $result[] = ['weekday' => $day, 'start_time' => substr($start, 0, 5), 'end_time' => substr($end, 0, 5)];
-        }
-        usort($result, static fn (array $a, array $b): int => [$a['weekday'], $a['start_time']] <=> [$b['weekday'], $b['start_time']]);
-        $previous = null;
-        foreach ($result as $hour) {
-            if ($previous && $hour['weekday'] === $previous['weekday'] && $hour['start_time'] < $previous['end_time']) {
-                throw new DomainException('Werktijden mogen elkaar niet overlappen.', 422);
-            }
-            $previous = $hour;
-        }
-        return $result;
+        return WorkingHours::normalize($hours);
     }
 
     private static function replaceHours(PDO $db, int $companyId, int $employeeId, array $hours): void
     {
-        $db->prepare('DELETE FROM working_hours WHERE company_id = ? AND employee_id = ?')->execute([$companyId, $employeeId]);
-        $statement = $db->prepare('INSERT INTO working_hours (company_id, employee_id, weekday, start_time, end_time) VALUES (?, ?, ?, ?, ?)');
-        foreach ($hours as $hour) {
-            $statement->execute([$companyId, $employeeId, $hour['weekday'], $hour['start_time'], $hour['end_time']]);
-        }
+        WorkingHours::replace($db, $companyId, $employeeId, $hours);
     }
 }

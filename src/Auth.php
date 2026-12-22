@@ -24,8 +24,8 @@ final class Auth
             'company' => ['id' => $company['id'], 'name' => $company['name'], 'slug' => $company['slug']],
             'user' => $user,
             'csrf_token' => $_SESSION['csrf_token'],
-            'positions' => Department::POSITIONS,
-            'departments' => Department::DEPARTMENTS,
+            'positions' => Department::options((int) $company['id'], true)['positions'],
+            'departments' => Department::options((int) $company['id'], false)['departments'],
         ]);
     }
 
@@ -47,7 +47,8 @@ final class Auth
             Http::error('E-mailadres of wachtwoord is onjuist, of je account is nog niet geactiveerd.', 401);
         }
         if ($user['role'] === 'applicant') {
-            $query = Database::connection()->prepare("SELECT id FROM applications WHERE company_id = ? AND user_id = ? AND status = 'approved'");
+            // Eerder geactiveerde sollicitanten houden toegang tot hun status en feedback na afwijzing.
+            $query = Database::connection()->prepare("SELECT id FROM applications WHERE company_id = ? AND user_id = ? AND status IN ('approved', 'rejected')");
             $query->execute([$company['id'], $user['id']]);
             if (!$query->fetchColumn()) {
                 Http::error('E-mailadres of wachtwoord is onjuist, of je account is nog niet geactiveerd.', 401);
@@ -71,10 +72,41 @@ final class Auth
         if (array_diff(array_keys($input), ['department'])) {
             Http::error('Je kunt hier alleen je eigen afdeling wijzigen.', 422);
         }
-        $department = Department::validate($input['department'] ?? null);
-        $statement = Database::connection()->prepare("UPDATE users SET department = ? WHERE id = ? AND company_id = ? AND role = 'employee' AND is_active = 1");
-        $statement->execute([$department, $user['id'], $user['company_id']]);
+        Database::transaction(static function (PDO $db) use ($input, $user): void {
+            $db->prepare('SELECT id FROM companies WHERE id = ? FOR UPDATE')->execute([$user['company_id']]);
+            $department = Department::validate($input['department'] ?? null, (int) $user['company_id']);
+            $statement = $db->prepare("UPDATE users SET department = ? WHERE id = ? AND company_id = ? AND role = 'employee' AND is_active = 1");
+            $statement->execute([$department, $user['id'], $user['company_id']]);
+        });
         Http::json(['message' => 'Je afdeling is bijgewerkt.', 'user' => Http::currentUser()]);
+    }
+
+    public static function changePassword(): never
+    {
+        $user = Http::requireUser(['employee', 'admin']);
+        Http::csrf();
+        Http::limit('change-password:' . $user['id'], 8, 900);
+        $input = Http::input();
+        $current = Http::string($input, 'current_password');
+        $password = Http::string($input, 'password');
+        if (strlen($password) < 12 || strlen($password) > 72) {
+            Http::error('Gebruik een wachtwoord van minimaal 12 en maximaal 72 bytes.', 422);
+        }
+        Database::transaction(static function (PDO $db) use ($user, $current, $password): void {
+            $query = $db->prepare("SELECT password_hash FROM users WHERE company_id = ? AND id = ? AND role IN ('employee','admin') AND is_active = 1 FOR UPDATE");
+            $query->execute([$user['company_id'], $user['id']]);
+            $hash = $query->fetchColumn();
+            if (!$hash || strlen($current) > 72 || !password_verify($current, $hash)) {
+                throw new DomainException('Je huidige wachtwoord is onjuist.', 422);
+            }
+            $db->prepare('UPDATE users SET password_hash = ?, must_change_password = 0 WHERE company_id = ? AND id = ?')->execute([
+                password_hash($password, PASSWORD_BCRYPT), $user['company_id'], $user['id'],
+            ]);
+            $db->prepare('UPDATE auth_tokens SET used_at = UTC_TIMESTAMP() WHERE company_id = ? AND user_id = ? AND used_at IS NULL')->execute([$user['company_id'], $user['id']]);
+        });
+        session_regenerate_id(true);
+        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+        Http::json(['message' => 'Je wachtwoord is gewijzigd.', 'csrf_token' => $_SESSION['csrf_token']]);
     }
 
     public static function logout(): never
@@ -165,21 +197,11 @@ final class Auth
             Http::error('Het wachtwoord is onjuist.', 422);
         }
         $files = Database::transaction(static function (PDO $database) use ($user, $company): array {
+            $database->prepare('SELECT id FROM companies WHERE id = ? FOR UPDATE')->execute([$company['id']]);
             $query = $database->prepare('SELECT id, cv_path, letter_path FROM applications WHERE company_id = ? AND user_id = ? FOR UPDATE');
             $query->execute([$user['company_id'], $user['id']]);
             $application = $query->fetch();
-            if ($application) {
-                $query = $database->prepare('SELECT p.*, e.name AS employee_name, e.email AS employee_email FROM appointments p
-                    JOIN users e ON e.id = p.employee_id AND e.company_id = p.company_id
-                    WHERE p.company_id = ? AND p.application_id = ? ORDER BY p.employee_id, p.id');
-                $query->execute([$company['id'], $application['id']]);
-                AppointmentNotifications::deleteApplicant($database, $company, $query->fetchAll(PDO::FETCH_ASSOC));
-            }
-            $query = $database->prepare('DELETE FROM users WHERE company_id = ? AND id = ?');
-            $query->execute([$user['company_id'], $user['id']]);
-            $query = $database->prepare('DELETE FROM mail_queue WHERE company_id = ? AND recipient = ?');
-            $query->execute([$user['company_id'], $user['email']]);
-            return $application ? [$application['cv_path'], $application['letter_path']] : [];
+            return ApplicantRetention::delete($database, $company, $application ?: [], $user);
         });
         foreach ($files as $path) {
             Uploads::remove($path);
@@ -187,6 +209,6 @@ final class Auth
         $_SESSION = [];
         session_regenerate_id(true);
         $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-        Http::json(['message' => 'Je account, sollicitatie en documenten zijn verwijderd.']);
+        Http::json(['message' => 'Je account, sollicitatie en documenten zijn verwijderd. Alleen je naam en e-mailadres blijven zes maanden bewaard om opnieuw solliciteren te voorkomen.']);
     }
 }
